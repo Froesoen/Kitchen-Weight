@@ -24,7 +24,36 @@ enum class TimeRange(val label: String, val seconds: Int) {
 
 class WeightBuffer {
     companion object {
-        const val MAX_SAMPLES = 7200
+        // 60 Minuten × 20 Hz, damit auch die längste Ansicht (60m) voll wird
+        const val MAX_SAMPLES = 72_000
+
+        /**
+         * Reduziert eine Messreihe für die Grafik auf höchstens [maxPoints] Punkte.
+         * Pro Zeitfenster bleiben Minimum und Maximum erhalten, damit Spitzen sichtbar bleiben.
+         */
+        fun downsample(samples: List<WeightSample>, maxPoints: Int = 1500): List<WeightSample> {
+            if (samples.size <= maxPoints || maxPoints < 4) return samples
+            val bucketSize = (samples.size + maxPoints / 2 - 1) / (maxPoints / 2)
+            val result = ArrayList<WeightSample>(maxPoints)
+            var start = 0
+            while (start < samples.size) {
+                val end = minOf(start + bucketSize, samples.size)
+                var minIdx = start
+                var maxIdx = start
+                for (i in start until end) {
+                    if (samples[i].weightG < samples[minIdx].weightG) minIdx = i
+                    if (samples[i].weightG > samples[maxIdx].weightG) maxIdx = i
+                }
+                if (minIdx == maxIdx) {
+                    result.add(samples[minIdx])
+                } else {
+                    result.add(samples[minOf(minIdx, maxIdx)])
+                    result.add(samples[maxOf(minIdx, maxIdx)])
+                }
+                start = end
+            }
+            return result
+        }
     }
 
     private val buffer          = ArrayDeque<WeightSample>(MAX_SAMPLES)

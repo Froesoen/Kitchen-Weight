@@ -238,8 +238,6 @@ class WaageViewModel(
 					
                     buffer.addAll(newSamples)
 
-                    val visible = buffer.getSamples(_uiState.value.selectedRange)
-
                     recalculateUi()
                     newSamples.lastOrNull()?.let { checkAlarm(it.weightG) }
                     // Einzelkanäle aus dem letzten Sample in UI-State übernehmen
@@ -328,7 +326,7 @@ class WaageViewModel(
         _uiState.value = _uiState.value.copy(
             weightG         = latestWeight,
             weightFormatted = formatWeight(latestWeight),
-            graphSamples    = samples,
+            graphSamples    = WeightBuffer.downsample(samples),
             stats           = stats
         )
     }

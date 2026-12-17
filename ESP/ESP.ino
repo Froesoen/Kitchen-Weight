@@ -16,7 +16,7 @@
 //
 //  Konfigurierbar (App / NVS):
 //    publishRateHz         1–20 Hz   BT-Senderate
-//    avgSamples            1–4       HX711-Mittelung
+//    avgSamples            1–4       gleitender Mittelwert je HX711-Kanal
 //    offlineBufferSeconds  10–90 s   Puffergröße
 //    displayHz             1–10 Hz   OLED-Refresh
 //
@@ -462,7 +462,7 @@ void handleCommand(const String& json) {
         return;
     }
 
-    if (strcmp(type, "setconfig") == 0) {
+    if (strcmp(type, "setconfig") == 0 || strcmp(type, "set_config") == 0) {
                 DeviceConfig next         = config;
         next.publishRateHz        = doc["publishRateHz"]        | config.publishRateHz;
         next.avgSamples           = doc["avgSamples"]           | config.avgSamples;
@@ -479,7 +479,7 @@ void handleCommand(const String& json) {
         return;
     }
 
-    if (strcmp(type, "resetconfig") == 0) {
+    if (strcmp(type, "resetconfig") == 0 || strcmp(type, "reset_config") == 0) {
         ScaleCommand cmd{};
         cmd.type      = ScaleCommandType::ApplyConfig;
         cmd.newConfig = { DEFAULT_PUBLISH_RATE_HZ, DEFAULT_AVG_SAMPLES,
@@ -522,10 +522,45 @@ void handleCommand(const String& json) {
 // ============================================================
 //  BLOCK 3 — measureTask (Core 1)
 //
-//  Liest alle drei HX711-Kanäle mit 20 Hz, bildet das Gesamtgewicht
+//  Fragt alle drei HX711-Kanäle nicht-blockierend ab, bildet im festen
+//  20-Hz-Raster das Gesamtgewicht
 //  und schreibt einen SampleSnapshot in die sampleQueue.
 //  Verarbeitet außerdem Tare- und Kalibrierkommandos von btDisplayTask.
 // ============================================================
+
+// ── Nicht-blockierendes Lesen der HX711 ──────────────────────────────────────
+// Jeder Kanal hält die letzten Rohwerte in einem kleinen Ringpuffer.
+// Der gleitende Mittelwert über avgSamples Werte ersetzt das frühere
+// blockierende get_units(avgSamples).
+constexpr uint8_t RAW_HIST = 4;   // = Maximum von avgSamples
+
+struct RawChannel {
+    long    hist[RAW_HIST] = {};
+    uint8_t idx            = 0;
+    uint8_t fill           = 0;
+};
+
+RawChannel rawRear, rawMid, rawFront;
+
+void pollChannel(HX711& scale, RawChannel& ch) {
+    if (!scale.is_ready()) return;
+    ch.hist[ch.idx] = scale.read();
+    ch.idx = (ch.idx + 1) % RAW_HIST;
+    if (ch.fill < RAW_HIST) ch.fill++;
+}
+
+float channelUnits(HX711& scale, const RawChannel& ch, uint8_t n) {
+    if (ch.fill == 0) return 0.0f;
+    if (n < 1) n = 1;
+    if (n > ch.fill) n = ch.fill;
+    double sum = 0;
+    for (uint8_t i = 0; i < n; i++) {
+        uint8_t k = (ch.idx + RAW_HIST - 1 - i) % RAW_HIST;
+        sum += ch.hist[k];
+    }
+    double raw = sum / n;
+    return (float)((raw - (double)scale.get_offset()) / scale.get_scale());
+}
 
 void measureTask(void* param) {
     measureTaskStarted = true;
@@ -645,19 +680,30 @@ void measureTask(void* param) {
             }   // ← schließt das if/else if – war vorher fehlend
         }       // ← schließt das while(xQueueReceive)
 
-        // ── 20 Hz Messung ─────────────────────────────────────────────────────
+        // ── HX711 nicht-blockierend abfragen ─────────────────────────────────
+        // Jeder Kanal wird gelesen, sobald er einen neuen Wert hat. So blockiert
+        // ein langsamer Kanal die anderen nicht und das 20-Hz-Raster bleibt exakt.
+        pollChannel(scaleRear,  rawRear);
+        pollChannel(scaleMid,   rawMid);
+        pollChannel(scaleFront, rawFront);
+
+        // ── 20 Hz Messung (festes Zeitraster für Puffer und FFT) ─────────────
         uint32_t now = millis();
         if ((uint32_t)(now - lastSampleAt) >= SAMPLE_PERIOD_MS) {
             lastSampleAt += SAMPLE_PERIOD_MS;
+            // Nach einer längeren Blockade (Tara, Kalibrierung) nicht mit einem
+            // Burst nachholen, sondern das Raster neu ausrichten.
+            if ((uint32_t)(now - lastSampleAt) >= SAMPLE_PERIOD_MS) lastSampleAt = now;
 
-            float wRear  = scaleRear.get_units(config.avgSamples);
-            float wMid   = scaleMid.get_units(config.avgSamples);
-            float wFront = scaleFront.get_units(config.avgSamples);
+            uint8_t n    = config.avgSamples;
+            float wRear  = channelUnits(scaleRear,  rawRear,  n);
+            float wMid   = channelUnits(scaleMid,   rawMid,   n);
+            float wFront = channelUnits(scaleFront, rawFront, n);
             float wTotal = wRear + wMid + wFront;
 
             SampleSnapshot s{
                 wTotal, wRear, wMid, wFront,
-                millis(), timeOffset != 0
+                lastSampleAt, timeOffset != 0
             };
             xQueueSend(sampleQueue, &s, 0);
         }
