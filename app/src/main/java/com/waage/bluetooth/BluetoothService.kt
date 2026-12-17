@@ -269,7 +269,7 @@ class BluetoothService(
     fun sendSetFactor(ch: Char, factor: Float) =
         sendJson("""{"type":"set_factor","ch":"$ch","factor":$factor}""")  // ← NEU
     fun sendSync()           = sendJson("""{"type":"sync","unix":${System.currentTimeMillis()}}""")
-    fun sendResetConfig()    = sendJson("""{"type":"reset_config"}""")
+    fun sendResetConfig()    = sendJson("""{"type":"resetconfig"}""")
     fun sendDeviceConfig(
         publishRateHz: Int,
         avgSamples: Int,
