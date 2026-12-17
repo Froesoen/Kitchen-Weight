@@ -57,6 +57,8 @@ data class WaageUiState(
     val deviceOfflineBufferSeconds:  Int     = 0,
     val deviceOfflineBufferCapacity: Int     = 0,
     val deviceDisplayHz:             Int     = 2,
+    val deviceDeltaDurationMs:       Int     = 2000,
+    val deviceDeltaTolerance:        Float   = 2.0f,
     val deviceConfigLoaded:          Boolean = false,
 
     val fftResult:         FftResult?    = null
@@ -164,10 +166,21 @@ class WaageViewModel(
         catch (e: SecurityException) { Log.e(TAG, "set_factor", e) }
     }
 
-    fun sendDeviceConfig(publishRateHz: Int, avgSamples: Int, offlineBufferSeconds: Int, displayHz: Int) {
+    fun sendDeviceConfig(
+        publishRateHz: Int,
+        avgSamples: Int,
+        offlineBufferSeconds: Int,
+        displayHz: Int,
+        deltaDurationMs: Int,
+        deltaTolerance: Float
+    ) {
         if (!canUseBluetooth()) return
-        try { service()?.sendDeviceConfig(publishRateHz, avgSamples, offlineBufferSeconds, displayHz) }
-        catch (e: SecurityException) { Log.e(TAG, "sendDeviceConfig", e) }
+        try {
+            service()?.sendDeviceConfig(
+                publishRateHz, avgSamples, offlineBufferSeconds,
+                displayHz, deltaDurationMs, deltaTolerance
+            )
+        } catch (e: SecurityException) { Log.e(TAG, "sendDeviceConfig", e) }
     }
 
     fun resetDeviceConfig() {
@@ -222,18 +235,10 @@ class WaageViewModel(
                             timestampMs = s.timestampMs
                         )
                     }
-                    // ── DEBUG ──────────────────────────────────────────────────────
-                    val oldest = newSamples.minOf { it.timestampMs }
-                    val newest = newSamples.maxOf { it.timestampMs }
-                    Log.d("WAAGE_BUF", "Batch empfangen: ${newSamples.size} Samples | " +
-                            "oldest=${oldest} (${now - oldest}ms vor jetzt) | " +
-                            "newest=${newest} (${now - newest}ms vor jetzt)")
-                    // ───────────────────────────────────────────────────────────────
+					
                     buffer.addAll(newSamples)
 
                     val visible = buffer.getSamples(_uiState.value.selectedRange)
-                    Log.d("WAAGE_BUF", "Nach addAll: buffer=${buffer.size()} | " +
-                            "sichtbar im ${_uiState.value.selectedRange.label}-Fenster: ${visible.size}")
 
                     recalculateUi()
                     newSamples.lastOrNull()?.let { checkAlarm(it.weightG) }
@@ -268,7 +273,7 @@ class WaageViewModel(
                 }
 
                 is WaageMessage.SyncDone -> {
-                    Log.d(TAG, "sync_done empfangen")
+                    Log.i(TAG, "sync_done empfangen")
                     requestDeviceConfig()   // ← Config erst nach erfolgreichem sync laden
                 }
 
@@ -280,6 +285,8 @@ class WaageViewModel(
                         deviceOfflineBufferSeconds  = msg.offlineBufferSeconds,
                         deviceOfflineBufferCapacity = msg.offlineBufferCapacity,
                         deviceDisplayHz             = msg.displayHz,
+                        deviceDeltaDurationMs       = msg.deltaDurationMs,
+                        deviceDeltaTolerance        = msg.deltaTolerance,
                         deviceConfigLoaded          = true,
                         factorRear  = if (msg.factorRear  > 0f) msg.factorRear  else it.factorRear,
                         factorMid   = if (msg.factorMid   > 0f) msg.factorMid   else it.factorMid,
@@ -295,7 +302,7 @@ class WaageViewModel(
 
     private fun handleStateChange(state: ConnectionState) {
         viewModelScope.launch {
-            Log.d("WAAGE_BUF", "StateChange → $state | buffer.size=${buffer.size()}")
+            Log.i("WAAGE_BUF", "StateChange → $state | buffer.size=${buffer.size()}")
             val disconnected = state is ConnectionState.Disconnected || state is ConnectionState.Error
             _uiState.value = _uiState.value.copy(
                 connectionState    = state,
