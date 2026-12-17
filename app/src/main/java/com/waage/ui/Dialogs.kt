@@ -274,7 +274,7 @@ fun DeviceConfigDialog(
 
     val prateOk    = prateVal    != null && prateVal    in 1..20
     val avgOk      = avgVal      != null && avgVal      in 1..4
-    val bufsecOk   = bufsecVal   != null && bufsecVal   in 10..180
+    val bufsecOk   = bufsecVal   != null && bufsecVal   in 10..90
     val dispHzOk   = dispHzVal   != null && dispHzVal   in 1..10
     val deltaDurOk = deltaDurVal != null && deltaDurVal in 200..10000
     val deltaTolOk = deltaTolVal != null && deltaTolVal in 0.5f..50.0f
@@ -391,7 +391,7 @@ fun DeviceConfigDialog(
                             value        = bufsecText,
                             onValueChange = { bufsecText = it.filter(Char::isDigit) },
                             label        = "Offline-Puffer [s]",
-                            hint         = "10 – 180 s",
+                            hint         = "10 – 90 s",
                             isError      = bufsecText.isNotEmpty() && !bufsecOk,
                             enabled      = enabled
                         )

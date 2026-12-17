@@ -17,7 +17,7 @@
 //  Konfigurierbar (App / NVS):
 //    publishRateHz         1–20 Hz   BT-Senderate
 //    avgSamples            1–4       HX711-Mittelung
-//    offlineBufferSeconds  10–180 s  Puffergröße
+//    offlineBufferSeconds  10–90 s   Puffergröße
 //    displayHz             1–10 Hz   OLED-Refresh
 //
 //  Kalibrierung:
@@ -302,7 +302,7 @@ bool validateConfig(const DeviceConfig& c, String& err) {
         { err = "avgSamples out of range (1-4)";              return false; }
     if (c.offlineBufferSeconds < 10 ||
         c.offlineBufferSeconds > MAX_OFFLINE_BUFFER_SECONDS)
-        { err = "offlineBufferSeconds out of range (10-180)"; return false; }
+        { err = "offlineBufferSeconds out of range (10-90)"; return false; }
     if (c.displayHz < 1 || c.displayHz > 10)
         { err = "displayHz out of range (1-10)";              return false; }
     if (c.deltaDurationMs < 200 || c.deltaDurationMs > 10000)
